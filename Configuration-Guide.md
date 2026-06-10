@@ -2,6 +2,8 @@
 
 Configuration is a single **YAML** file passed with `-config`. The sections below follow the order data flows through the pipeline.
 
+> **Full reference:** Every field, example, and edge case is documented in [[Configuration-Reference]]. Use this page for a quick orientation; use the reference when tuning production configs.
+
 ## Minimal mental model
 
 ```yaml

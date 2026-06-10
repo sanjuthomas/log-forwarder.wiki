@@ -1,41 +1,76 @@
 # log-forwarder — User Guide
 
-**log-forwarder** tails log files on a server, turns each log event into structured JSON, adds useful metadata, and sends the result to a destination you choose (Kafka, a local file, or an HTTP endpoint).
+**log-forwarder** tails log files, parses and transforms lines into structured JSON, optionally **filters** records with predicate rules, enriches them with metadata, and publishes them through a **pluggable sink** to the destination you configure.
 
-This wiki is written for **operators and integrators** — people who need to run and configure the forwarder, not extend its Go code. For build instructions, API details, and custom extensions, see the [project README](https://github.com/sanjuthomas/log-forwarder/blob/main/README.md).
+```mermaid
+flowchart LR
+    subgraph local["Local disk"]
+        logs["Log files\n(watch paths)"]
+    end
 
-## What you use it for
+    subgraph host["Forwarder host"]
+        watcher["Watcher\ntail · rotate"]
+        parser["Parser\nline · multiline"]
+        transform["Transform\ndelimiter / regex"]
+        filter["Filter\nfield · compound · …"]
+        enrich["Enrich\nhost · static · …"]
+        sinkIf["Sink interface\nPublish · Close · Check"]
+        watcher --> parser --> transform --> filter --> enrich --> sinkIf
+    end
 
-- Ship application logs to **Kafka** for streaming analytics or observability pipelines
-- Write **JSONL** files for local debugging or batch loading
-- POST logs to an **internal HTTP ingest** endpoint (no built-in OAuth — see [[Choosing a Sink]])
-- Parse **Spring Boot** default console logs, including **multiline stack traces**, as one JSON record per event
+    subgraph sinks["Pluggable sinks (one per config)"]
+        kafkaSink["kafka"]
+        fileSink["file"]
+        httpSink["http-noauth"]
+        customSink["custom · bigquery · …"]
+    end
 
-## Quick start
+    subgraph destinations["Destinations"]
+        kafkaDest["Kafka topic"]
+        fileDest["JSONL file"]
+        httpDest["Open HTTP endpoint"]
+        customDest["Your API / warehouse"]
+    end
 
-```bash
-git clone https://github.com/sanjuthomas/log-forwarder.git
-cd log-forwarder
-go build -o bin/log-forwarder ./cmd/log-forwarder
-./bin/log-forwarder -config configs/example.yaml
+    logs -->|"read new lines"| watcher
+    sinkIf -->|"sink.type"| kafkaSink
+    sinkIf --> fileSink
+    sinkIf --> httpSink
+    sinkIf --> customSink
+    kafkaSink --> kafkaDest
+    fileSink --> fileDest
+    httpSink --> httpDest
+    customSink --> customDest
 ```
 
-See [[Installation and First Run]] for a full walkthrough.
+The pipeline always ends at the same `sink.Sink` interface. `sink.type` in config selects the implementation; only one sink is active at runtime. Register additional types (for example `http-oauth2` or BigQuery streaming) in a custom binary — see [[Custom-Extensions]].
 
-## How to read this wiki
+The [repository README](https://github.com/sanjuthomas/log-forwarder/blob/main/README.md) is a short index; **this wiki** has the full documentation.
 
-| Page | When to read it |
-|------|-----------------|
-| [[How It Works]] | You want a mental model before configuring anything |
-| [[Configuration Guide]] | You are writing or editing a YAML config |
-| [[Choosing a Sink]] | You need to pick Kafka, file, or HTTP |
-| [[Spring Boot Logs]] | Your apps log in Spring Boot / Logback text format |
-| [[Watermarks and Restarts]] | Restarts, log rotation, or re-sending old lines |
-| [[Example Configs]] | Copy-paste starting points |
-| [[Troubleshooting]] | Something is not tailing, parsing, or publishing |
+## Wiki index
+
+| Topic | Page |
+|-------|------|
+| Install, build, run | [[Installation and First Run]] |
+| Pipeline overview | [[How It Works]] |
+| YAML config (overview) | [[Configuration Guide]] |
+| YAML config (full reference) | [[Configuration-Reference]] |
+| Kafka, file, HTTP sinks | [[Choosing a Sink]] |
+| Spring Boot / multiline logs | [[Spring Boot Logs]] |
+| Watermarks, rotation, restarts | [[Watermarks and Restarts]] |
+| Built-in parsers, transforms, filters | [[Built-in-Components]] |
+| Custom parsers, sinks, filters | [[Custom-Extensions]] |
+| Metrics, health, alerts | [[Monitoring]] |
+| Unit, integration, smoke tests | [[Testing]] |
+| Docker images and smoke tests | [[Docker]] |
+| Production deployment | [[Deployment]] |
+| Repo layout (contributors) | [[Development]] |
+| Example configs | [[Example Configs]] |
+| Common problems | [[Troubleshooting]] |
 
 ## Important rules of thumb
 
-1. **One process → one sink.** A single forwarder instance sends every record to exactly one destination. To fan out to Kafka *and* a file, run two forwarder processes with different configs and different watermark files.
-2. **Watermarks are per process and per source file**, not per sink. If you change the sink and restart, tailing resumes where it left off; old lines are not automatically re-sent to the new destination.
-3. **Config is YAML.** One file controls watch paths, parsing, enrichment, sink, and optional metrics.
+1. **One process → one sink.** Run separate processes with separate watermark files to fan out to multiple destinations.
+2. **Watermarks are per process and per source file**, not per sink.
+3. **Default `pipeline.on_full: block`** in production; `drop` causes permanent log loss under overload.
+4. **`copytruncate` log rotation is not supported** — use rename/create rotation.

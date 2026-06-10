@@ -24,6 +24,12 @@ For a typical Linux server:
 GOOS=linux GOARCH=amd64 go build -o bin/log-forwarder ./cmd/log-forwarder
 ```
 
+Build a binary with custom parsers, transformers, enrichers, or sinks (see [[Custom-Extensions]]):
+
+```bash
+go build -o bin/log-forwarder-custom ./examples/custom
+```
+
 ## Run with a config file
 
 Always prefer an explicit config in production:

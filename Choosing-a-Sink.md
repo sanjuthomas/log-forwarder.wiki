@@ -95,4 +95,87 @@ To backfill the new sink, clear watermarks — [[Watermarks and Restarts]].
 
 ## Custom sinks
 
-For BigQuery, S3, authenticated HTTP, etc., build a custom binary that registers your sink type. See the [developer README](https://github.com/sanjuthomas/log-forwarder/blob/main/README.md#custom-sink).
+For BigQuery, S3, authenticated HTTP, etc., build a custom binary that registers your sink type. See [[Custom-Extensions#Custom-sink]].
+
+---
+
+## Full sink reference
+
+Each forwarder **process** configures exactly **one** sink. There is no multi-sink or fan-out in a single config — `sink.type` selects a single implementation (`kafka`, `file`, `http-noauth`, or a custom registered type), and every published record goes to that destination only.
+
+Built-in types: `kafka` (default), `file`, and `http-noauth`. Register custom sinks (for example BigQuery streaming or HTTP with OAuth2) in a custom binary — see [[Custom-Extensions#Custom-sink|Custom sink]]. Watermark behavior is described [[Watermarks-and-Restarts|above]]; it is tied to the process and source files, not to which sink type is active.
+
+| Field | Description |
+|-------|-------------|
+| `type` | `kafka`, `file`, `http-noauth`, or a custom registered type |
+| `kafka` | Settings when `type` is `kafka` |
+| `file` | Settings when `type` is `file` |
+| `http_noauth` | Settings when `type` is `http-noauth` |
+| `options` | Free-form map for custom sink implementations |
+
+### Kafka sink
+
+```yaml
+sink:
+  type: kafka
+  kafka:
+    brokers:
+      - kafka.example.com:9093
+    topic: logs
+    connect_timeout: 10s
+    security:
+      protocol: SASL_SSL
+      tls:
+        ca_file: /etc/kafka/ca.crt
+        cert_file: /etc/kafka/client.crt   # optional — mTLS
+        key_file: /etc/kafka/client.key
+      sasl:
+        mechanism: SCRAM-SHA-512
+        username: log-forwarder
+        password: secret
+```
+
+| `kafka` field | Description |
+|---------------|-------------|
+| `brokers` | List of broker addresses (e.g. `localhost:9092`) |
+| `topic` | Topic to publish JSON records to |
+| `connect_timeout` | Startup connectivity check timeout (default `10s`) |
+| `security` | Optional TLS and SASL settings |
+
+Omit `security` for unencrypted local development (`PLAINTEXT`).
+
+Supported protocols: `PLAINTEXT`, `SSL`, `SASL_PLAINTEXT`, `SASL_SSL`.
+
+Supported SASL mechanisms: `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `OAUTHBEARER`. Kerberos (`GSSAPI`) config is accepted but not yet implemented in the sink.
+
+**Example configs for every Kafka security mode:** [`examples/kafka/`](https://github.com/sanjuthomas/log-forwarder/blob/main/examples/kafka/)
+
+### File sink
+
+Appends one JSON record per line (JSONL) to a local file. See [`configs/example-file.yaml`](https://github.com/sanjuthomas/log-forwarder/blob/main/configs/example-file.yaml).
+
+```yaml
+sink:
+  type: file
+  file:
+    path: /var/lib/log-forwarder/forwarded.jsonl
+```
+
+The parent directory is created if needed. The file path must not be inside a watched directory or match a watch pattern.
+
+### HTTP sink (no authentication)
+
+POSTs each JSON record to an **open** HTTP ingest endpoint. This built-in sink does not send credentials — no `Authorization` header, API keys, or OIDC token exchange. Use it for local development, trusted internal networks, or endpoints protected by network policy rather than application-level auth.
+
+See [`configs/example-http-noauth.yaml`](https://github.com/sanjuthomas/log-forwarder/blob/main/configs/example-http-noauth.yaml). For OAuth2 or API-key auth, register a custom sink (a dedicated `http-oauth2` built-in may be added later).
+
+```yaml
+sink:
+  type: http-noauth
+  http_noauth:
+    url: http://localhost:8081/ingest
+    method: POST
+    timeout: 30s
+```
+
+Non-2xx responses are treated as publish failures and retried by the pipeline.
