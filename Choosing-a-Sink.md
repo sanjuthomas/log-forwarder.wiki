@@ -60,7 +60,7 @@ sink:
 
 **You need:** a reachable HTTP endpoint that returns 2xx on success.
 
-> **OAuth2 / API keys:** not supported by this built-in sink. Use a [custom sink](https://github.com/sanjuthomas/log-forwarder/blob/main/README.md#custom-sink) or a future dedicated sink type.
+> **OAuth2 / API keys:** not supported by this built-in sink. Use [[Custom-Extensions#Custom-sink|a custom sink]] or a future dedicated sink type.
 
 ## One sink per process — common patterns
 

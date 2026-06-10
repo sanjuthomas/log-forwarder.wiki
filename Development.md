@@ -1,4 +1,8 @@
-# Project layout
+# Development
+
+Repository layout for contributors. For running tests and smoke scripts, see [[Testing]].
+
+## Project layout
 
 ```
 cmd/log-forwarder/     Main entrypoint (built-in parsers/transformers/enrichers/filters only)
